@@ -538,6 +538,35 @@ class Advertisement(dbus.service.Object):
     def get_path(self):
         return dbus.ObjectPath(self.path)
 
+    # BlueZ reads this object's advertisement properties (Type, ServiceUUIDs,
+    # LocalName, Appearance, ...) via a GDBus proxy that calls standard
+    # org.freedesktop.DBus.Properties.GetAll on this path at registration
+    # time (src/advertising.c: advertisement_proxy_added -> parse_advertisement
+    # -> g_dbus_proxy_get_property, backed by GDBusClient's own GetAll call).
+    # Without this method, that GetAll has nothing to answer, BlueZ's proxy
+    # cache stays empty, and RegisterAdvertisement + LE Set Extended
+    # Advertising Enable both report Success while broadcasting zero bytes
+    # of actual advertising data (confirmed via btmon: "Advertising data
+    # length: 0") — the device is "advertising" but invisible/unidentifiable
+    # to anything scanning for it.
+    @dbus.service.method(
+        "org.freedesktop.DBus.Properties", in_signature="s", out_signature="a{sv}"
+    )
+    def GetAll(self, interface):
+        if interface != "org.bluez.LEAdvertisement1":
+            raise InvalidArgsException()
+        return self.get_properties()["org.bluez.LEAdvertisement1"]
+
+    # Required by the LEAdvertisement1 interface — BlueZ calls this when the
+    # advertisement is unregistered/released. Missing it doesn't cause the
+    # zero-length bug above, but its absence is a separate real gap in the
+    # interface contract.
+    @dbus.service.method(
+        "org.bluez.LEAdvertisement1", in_signature="", out_signature=""
+    )
+    def Release(self):
+        print("Advertisement released")
+
 
 # ---------------------------------------------------------------------------
 # Pairing agent (NoInputNoOutput — just works pairing)
